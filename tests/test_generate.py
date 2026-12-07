@@ -33,6 +33,7 @@ EXPECTED_COLUMNS = [
     "broker_code",
     "region",
     "_latent_pressure",
+    "_indexed",
     "lapse_date",
 ]
 
@@ -195,3 +196,12 @@ def test_drop_internal_columns_removes_hidden_fields(policies):
     assert not any(col.startswith("_") for col in observable.columns)
     assert "lapse_date" in observable.columns
     assert len(observable) == len(policies)
+
+
+def test_lapse_risk_rises_after_indexation(policies):
+    lapsed = policies[policies["lapse_date"].notna() & policies["_indexed"]]
+    months = (lapsed["lapse_date"] - lapsed["start_date"]).dt.days / DAYS_PER_MONTH
+    lapse_month = months.round() - 1  # a lapse is dated at the end of its policy month
+    after_year_one = lapse_month[lapse_month >= 12]
+    share_in_window = (after_year_one % 12 < 2).mean()
+    assert share_in_window > 1.4 * (2 / 12)
