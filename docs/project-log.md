@@ -129,3 +129,8 @@ Revised after a 12-day pause and the decision to keep all four event types. The 
 - Added the internal column `_indexed` and an indexation effect in the lapse simulation.
 - Added tests: event schema, event types, valid policy references, events only while in force, determinism, indexation rules, missed payments more frequent for lapsed policies, and lapse risk rising after indexation. 25 tests passing.
 - Sabotage check: removing both links between missed payments and lapse failed the missed-payment test as expected. The remaining gap (about 1.07x) comes from the higher share of monthly payers among lapsed policies, so the test margin (1.3x) is set above it.
+
+### 7 Dec 2026: Data generation document
+
+- Added `docs/data_generation.md`: entry points, observation window, table schemas, pricing, lapse simulation, event rates, designed relationships and known limitations.
+- Checked parameter values in the document against the code.
