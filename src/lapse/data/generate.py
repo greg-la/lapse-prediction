@@ -41,6 +41,9 @@ PREMIUM_LAPSE_FACTOR_PER_DOUBLING = 1.2
 PREMIUM_REFERENCE = 250.0  # premium at which the premium effect is 1.0x
 BROKER_EFFECT_SIGMA = 0.15  # most brokers between about 0.75x and 1.35x
 PRESSURE_SIGMA = 0.35  # hidden pressure mostly between about 0.5x and 2x
+INDEXATION_PROB = 0.6  # share of policies with an indexed premium increase each anniversary
+INDEXATION_LAPSE_FACTOR = 2.0  # lapse risk multiplier around each indexation
+INDEXATION_EFFECT_MONTHS = 2  # the month of the increase and the month after
 
 INTERNAL_PREFIX = "_"  # columns used only inside the simulation; never model features
 
@@ -49,8 +52,8 @@ def generate_policies(n_policies: int, seed: int) -> pd.DataFrame:
     """Return one row per synthetic policy. Same seed -> same output.
 
     Includes `lapse_date` (NaT if still in force at OBSERVATION_END) and the
-    internal column `_latent_pressure`. Use `drop_internal_columns` before any
-    modelling.
+    internal columns `_latent_pressure` and `_indexed`. Use `drop_internal_columns`
+    before any modelling.
     """
     if n_policies < 1:
         raise ValueError("n_policies must be at least 1")
@@ -87,6 +90,7 @@ def generate_policies(n_policies: int, seed: int) -> pd.DataFrame:
         }
     )
     policies["_latent_pressure"] = rng.lognormal(mean=0.0, sigma=PRESSURE_SIGMA, size=n)
+    policies["_indexed"] = rng.random(n) < INDEXATION_PROB
     policies["lapse_date"] = _simulate_lapse_dates(policies, rng)
     return policies
 
@@ -94,6 +98,11 @@ def generate_policies(n_policies: int, seed: int) -> pd.DataFrame:
 def drop_internal_columns(df: pd.DataFrame) -> pd.DataFrame:
     """Remove simulation-only columns (prefixed '_') that a model must never see."""
     return df.drop(columns=[c for c in df.columns if c.startswith(INTERNAL_PREFIX)])
+
+
+def indexation_window(month_index: np.ndarray) -> np.ndarray:
+    """True for policy months at or just after an indexation (policy year 2 onwards)."""
+    return (month_index >= 12) & (month_index % 12 < INDEXATION_EFFECT_MONTHS)
 
 
 def _price_premium(
@@ -113,8 +122,9 @@ def _price_premium(
 def _simulate_lapse_dates(policies: pd.DataFrame, rng: np.random.Generator) -> pd.Series:
     """Simulate lapse month by month from start date to OBSERVATION_END.
 
-    Monthly risk = baseline for the policy year x product of driver multipliers.
-    Policies still in force at OBSERVATION_END get NaT (censored).
+    Monthly risk = baseline for the policy year x product of driver multipliers,
+    doubled around each indexation for indexed policies. Policies still in force
+    at OBSERVATION_END get NaT (censored).
     """
     n = len(policies)
     broker_effect = dict(
@@ -144,7 +154,14 @@ def _simulate_lapse_dates(policies: pd.DataFrame, rng: np.random.Generator) -> p
     annual_base = np.asarray(BASE_ANNUAL_LAPSE_BY_YEAR)[policy_year]
     monthly_base = 1 - (1 - annual_base) ** (1 / 12)
 
-    hazard = np.minimum(multiplier[:, None] * monthly_base[None, :], 1.0)
+    indexed = policies["_indexed"].to_numpy()
+    index_boost = np.where(
+        indexed[:, None] & indexation_window(month_index)[None, :],
+        INDEXATION_LAPSE_FACTOR,
+        1.0,
+    )
+
+    hazard = np.minimum(multiplier[:, None] * monthly_base[None, :] * index_boost, 1.0)
     at_risk = month_index[None, :] < months_observed[:, None]
     lapses = (rng.random((n, max_months)) < hazard) & at_risk
 
