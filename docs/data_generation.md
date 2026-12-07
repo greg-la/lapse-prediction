@@ -16,6 +16,8 @@ Both generators use a local random generator, so the same inputs and seed always
 uv run python -c "from lapse.data.generate import generate_policies; from lapse.data.events import generate_events; p = generate_policies(20000, seed=7); e = generate_events(p, seed=11); print(p.shape, e.shape)"
 ```
 
+All parameter values below are named constants at the top of `generate.py` and `events.py` (for example `BASE_ANNUAL_LAPSE_BY_YEAR`, `PRE_LAPSE_MISSED_PAYMENT`). This document mirrors them; if the two disagree, the code is authoritative and this document needs updating.
+
 ## Observation window
 
 The data represents an extract taken on **31 Dec 2025** (`OBSERVATION_END`). New business is written continuously from 1 Jan 2018 to 29 Dec 2025. Policies still in force at the extract date have no `lapse_date`: they are **censored**, meaning they have not lapsed *yet*. This is not the same as never lapsing.
@@ -50,7 +52,7 @@ annual_premium = sum_assured / 1000 × 1.2 × exp(0.06 × (age_at_start − 40))
 
 ## Lapse simulation
 
-Each policy is followed month by month from its start date to the extract date. In each month it lapses with probability:
+Each policy is followed month by month from its start date through its last complete policy month before the extract date. Policies started in the final month before the extract have no months at risk. In each month it lapses with probability:
 
 ```text
 monthly risk = baseline for the policy year × driver multipliers   (capped at 1)
@@ -73,16 +75,16 @@ A lapse is dated at the end of the policy month in which it occurs.
 
 ## Events table
 
-Events are drawn month by month while a policy is in force: up to and including the lapse month for lapsed policies, or to the extract date for censored ones. Each event type occurs at most once per policy per month, on a random day within that month.
+Events are drawn month by month while a policy is in force: up to and including the lapse month for lapsed policies, or through the last complete policy month before the extract date for censored ones. Each event type occurs at most once per policy per month, on a random day within that month.
 
 | Event type | Monthly probability |
 |---|---|
 | `missed_payment` | 0.008 × pressure^1.5 × frequency factor (monthly 1.0, annual 0.3); **4x in the 3 months up to and including lapse** |
 | `contact` | 0.015 × pressure^0.5; 2x in the indexation window; **3x in the 2 months up to and including lapse** |
 | `amendment` | 0.004 × pressure |
-| `indexation` | Certain at the start of policy months 12, 24, 36, … for indexed policies |
+| `indexation` | Certain on each policy anniversary for indexed policies, from the first anniversary onwards |
 
-With 20,000 policies (seed 7) and events seed 11, the generator produces 43,847 events.
+With 20,000 policies (seed 7) and events seed 11, the generator produces 44,718 events.
 
 ## Designed relationships and their purpose
 
